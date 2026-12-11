@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_slot_1">Toggle Slot 1</string>
+    <string name="tile_slot_2">Toggle Slot 2</string>
+    <string name="tile_slot_3">Toggle Slot 3</string>
+    <string name="tile_slot_4">Toggle Slot 4</string>
+    <string name="tile_slot_5">Toggle Slot 5</string>
+    <string name="tile_slot_6">Toggle Slot 6</string>
+    <string name="tile_slot_7">Toggle Slot 7</string>
+    <string name="tile_slot_8">Toggle Slot 8</string>
+</resources>

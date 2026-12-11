@@ -1,0 +1,8 @@
+Madhu Toggles is a lightweight, GPL-3.0-or-later custom Quick Settings tile app featuring 8 configurable slots across Standard Android and optional Shizuku privileged modes.
+
+Key features:
+* Zero invasive permissions: No INTERNET, no CAMERA, no STORAGE, no AccessibilityService, and no background polling daemons.
+* Standard Mode (Zero Shizuku Prompt): Caffeine screen wake timeout, Flashlight torch, Ringer Mode, Auto-Rotate, App Launcher, Settings Deeplinks (Private DNS, Developer Options, App Info), and Custom Intents.
+* Shizuku Mode (Only When Requested): Package install/uninstall (e.g. shizuku-stub.apk workflow), package freeze/unfreeze, system settings put/get, and custom shell ON/OFF/Probe commands compatible with Shizuku, Shizuku-Next, and Porter.
+* Wrong-State Idempotency: Probes target state before acting and turns already-ON or already-OFF states into clean NO_OP resyncs.
+* Backup & Feedback: SAF JSON backup export/import and zero-permission Suggestions Box via mailto:.

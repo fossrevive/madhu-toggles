@@ -1,0 +1,22 @@
+Categories:
+  - System
+  - Utility
+License: GPL-3.0-or-later
+AuthorName: Saurabh Kumar Goel
+SourceCode: https://github.com/fossrevive/madhu-toggles
+IssueTracker: https://github.com/fossrevive/madhu-toggles/issues
+Changelog: https://github.com/fossrevive/madhu-toggles/releases
+
+AutoName: Madhu Toggles
+Summary: Minimal 8-slot custom Quick Settings toggles with Standard and Shizuku modes.
+
+RepoType: git
+Repo: https://github.com/fossrevive/madhu-toggles.git
+
+Builds:
+  # Planned F-Droid build entry once 1.0.0 is released.
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags ^v[1-9]\d*\.\d+\.\d+$
+CurrentVersion: 0.1.0-dev.1
+CurrentVersionCode: 101

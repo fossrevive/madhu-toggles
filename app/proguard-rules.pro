@@ -1,0 +1,2 @@
+-keep class dev.madhu.contract.** { *; }
+-keep class rikka.shizuku.** { *; }

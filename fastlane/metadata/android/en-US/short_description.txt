@@ -1,0 +1,1 @@
+Minimal 8-slot custom Quick Settings toggles with Standard and Shizuku modes.

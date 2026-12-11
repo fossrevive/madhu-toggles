@@ -1,0 +1,5 @@
+Madhu Toggles v0.1.0-dev.1
+* Initial dev release with 8 configurable Quick Settings tile slots.
+* Standard mode toggles (Caffeine, Flashlight, Ringer, Auto-Rotate, App Launcher, Settings Deeplink, Custom Intent) with zero Shizuku queries.
+* Optional Shizuku/Shizuku-Next/Porter toggles (Package Install/Uninstall, Package Freeze, System Setting, Custom Shell) with pre-execution probe idempotency.
+* SAF JSON backup export/import and zero-permission In-App Suggestions Box.
