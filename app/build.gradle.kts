@@ -111,7 +111,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.madhumangal.toggles"
+        applicationId = "io.github.fossrevive.toggles"
         minSdk = 26
         targetSdk = 35
         versionCode = versionCodeOverride ?: defaultVersionCode

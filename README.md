@@ -1,6 +1,6 @@
 # Madhu Toggles
 
-Minimal Tooler-style custom Quick Settings toggles app (`com.madhumangal.toggles`, `GPL-3.0-or-later`).
+Minimal Tooler-style custom Quick Settings toggles app (`io.github.fossrevive.toggles`, `GPL-3.0-or-later`).
 
 ## Capabilities
 - **8 Configurable Quick Settings Tile Slots**: `ToggleSlotTile1`..`ToggleSlotTile8` backed by `BaseCustomToggleTileService` and local JSON/SharedPreferences persistence.

@@ -17,6 +17,8 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="io.github.fossrevive.assistant" />
+        <package android:name="io.github.fossrevive.madhumangal" />
         <package android:name="com.madhumangal.assistant" />
         <package android:name="com.madhumangal" />
     </queries>
