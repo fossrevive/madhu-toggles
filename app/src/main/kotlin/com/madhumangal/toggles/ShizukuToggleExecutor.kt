@@ -5,6 +5,7 @@
 
 package com.madhumangal.toggles
 
+import android.content.Context
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
 import java.io.InputStream
@@ -24,7 +25,12 @@ data class ShizukuCommandResult(
 
 interface ShizukuGateway {
     fun queryStatus(): ShizukuStatus
-    fun requestPermission(requestCode: Int = 501): Boolean
+    fun queryAvailability(): ShizukuAvailability = when (queryStatus()) {
+        ShizukuStatus.READY -> ShizukuAvailability.INSTALLED_ALIVE_GRANTED
+        ShizukuStatus.UNAUTHORIZED -> ShizukuAvailability.INSTALLED_ALIVE_UNGRANTED
+        ShizukuStatus.UNAVAILABLE -> ShizukuAvailability.INSTALLED_STOPPED
+    }
+    fun requestPermission(requestCode: Int = ShizukuProbe.DEFAULT_PERMISSION_REQUEST_CODE): Boolean
     fun execute(argv: List<String>, stdinStream: InputStream? = null): ShizukuCommandResult
 }
 
@@ -82,6 +88,32 @@ object DefaultShizukuGateway : ShizukuGateway {
 }
 
 /**
+ * Context-aware [ShizukuGateway] that distinguishes all 4 Shizuku availability states
+ * (including [ShizukuAvailability.NOT_INSTALLED] vs [ShizukuAvailability.INSTALLED_STOPPED]).
+ */
+class AndroidShizukuGateway(
+    context: Context,
+    private val availabilityResolver: ShizukuAvailabilityResolver =
+        ShizukuAvailabilityResolver.forContext(context),
+) : ShizukuGateway {
+
+    override fun queryAvailability(): ShizukuAvailability = availabilityResolver.resolve()
+
+    override fun queryStatus(): ShizukuStatus = when (queryAvailability()) {
+        ShizukuAvailability.INSTALLED_ALIVE_GRANTED -> ShizukuStatus.READY
+        ShizukuAvailability.INSTALLED_ALIVE_UNGRANTED -> ShizukuStatus.UNAUTHORIZED
+        ShizukuAvailability.INSTALLED_STOPPED,
+        ShizukuAvailability.NOT_INSTALLED -> ShizukuStatus.UNAVAILABLE
+    }
+
+    override fun requestPermission(requestCode: Int): Boolean =
+        DefaultShizukuGateway.requestPermission(requestCode)
+
+    override fun execute(argv: List<String>, stdinStream: InputStream?): ShizukuCommandResult =
+        DefaultShizukuGateway.execute(argv, stdinStream)
+}
+
+/**
  * Executes Shizuku-backed privileged toggles (package install/uninstall, freeze/unfreeze,
  * system settings, and custom shell scripts) with pre-execution probe support.
  */
@@ -91,8 +123,10 @@ class ShizukuToggleExecutor(
 ) : ToggleHandler {
 
     override fun probeState(entry: ToggleEntry): ToggleState {
-        if (entry.mode != ToggleMode.SHIZUKU) return ToggleState.UNKNOWN
-        if (gateway.queryStatus() != ShizukuStatus.READY) return ToggleState.UNKNOWN
+        if (!StandardTogglePolicy.isShizukuAllowed(entry)) return ToggleState.UNKNOWN
+        if (gateway.queryAvailability() != ShizukuAvailability.INSTALLED_ALIVE_GRANTED) {
+            return ToggleState.UNKNOWN
+        }
         val payload = entry.parsedPayload()
         return runCatching {
             when (entry.actionType) {
@@ -127,19 +161,26 @@ class ShizukuToggleExecutor(
     }
 
     override fun applyState(entry: ToggleEntry, desiredState: ToggleState): ToggleExecutionOutcome {
-        return when (gateway.queryStatus()) {
-            ShizukuStatus.UNAVAILABLE -> ToggleExecutionOutcome.Failed(
-                reason = "Shizuku / Shizuku-Next / Porter is not running.",
+        if (!StandardTogglePolicy.isShizukuAllowed(entry)) {
+            return ToggleExecutionOutcome.Failed("Standard mode tiles cannot use Shizuku.")
+        }
+        return when (gateway.queryAvailability()) {
+            ShizukuAvailability.NOT_INSTALLED -> ToggleExecutionOutcome.Failed(
+                reason = ShizukuAvailabilityResolver.MSG_NOT_INSTALLED,
                 shizukuUnavailable = true,
             )
-            ShizukuStatus.UNAUTHORIZED -> {
+            ShizukuAvailability.INSTALLED_STOPPED -> ToggleExecutionOutcome.Failed(
+                reason = ShizukuAvailabilityResolver.MSG_INSTALLED_STOPPED,
+                shizukuUnavailable = true,
+            )
+            ShizukuAvailability.INSTALLED_ALIVE_UNGRANTED -> {
                 gateway.requestPermission()
                 ToggleExecutionOutcome.Failed(
-                    reason = "Shizuku permission requested; grant access and tap again.",
+                    reason = ShizukuAvailabilityResolver.MSG_PERMISSION_REQUESTED,
                     needsPermission = true,
                 )
             }
-            ShizukuStatus.READY -> executeReady(entry, desiredState)
+            ShizukuAvailability.INSTALLED_ALIVE_GRANTED -> executeReady(entry, desiredState)
         }
     }
 

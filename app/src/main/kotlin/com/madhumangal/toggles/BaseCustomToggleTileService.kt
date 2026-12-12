@@ -129,7 +129,7 @@ abstract class BaseCustomToggleTileService : TileService() {
         fun buildRouter(context: Context, repo: ToggleRepository): ToggleExecutionRouter {
             val standardHandler = StandardToggleHandler(context, repo)
             val shizukuHandler = ShizukuToggleExecutor(
-                gateway = DefaultShizukuGateway,
+                gateway = AndroidShizukuGateway(context.applicationContext),
                 safStreamOpener = { uriString -> openSafApkStream(context, uriString) },
             )
             return ToggleExecutionRouter(standardHandler, shizukuHandler)
