@@ -6,255 +6,213 @@
 package com.madhumangal.toggles
 
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import com.madhumangal.toggles.ui.MadhuTogglesTheme
+import com.madhumangal.toggles.ui.TileFilter
+import com.madhumangal.toggles.ui.TogglesHomeScreen
+import com.madhumangal.toggles.ui.TogglesTab
+import com.madhumangal.toggles.ui.TogglesThemePrefs
+import com.madhumangal.toggles.ui.TogglesUiState
+import dev.madhu.contract.EcosystemPackages
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.Executors
 
 /**
- * Minimal Tooler-style console for configuring the 8 Quick Settings tile slots,
- * exporting/importing JSON backups via SAF, and accessing offline Suggestions Box feedback.
+ * Material 3 Jetpack Compose console for configuring 8 Quick Settings tile slots,
+ * probing live Standard/Shizuku tile states, pinning QS tiles, and JSON backup/restore.
  */
 class MainActivity : ComponentActivity() {
 
     private lateinit var repository: ToggleRepository
     private lateinit var router: ToggleExecutionRouter
-    private lateinit var slotsContainer: LinearLayout
-    private lateinit var statusBanner: TextView
-    private lateinit var settingsSection: LinearLayout
-    private lateinit var rootScroll: ScrollView
+    private lateinit var shizukuResolver: ShizukuAvailabilityResolver
+    private val snackbarHostState = SnackbarHostState()
+    private var uiState by mutableStateOf(TogglesUiState())
 
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) exportToUri(uri)
-    }
+    ) { uri -> if (uri != null) exportToUri(uri) }
 
     private val importBackupLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) importFromUri(uri)
+    ) { uri -> if (uri != null) importFromUri(uri) }
+
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
+        if (code == ShizukuProbe.DEFAULT_PERMISSION_REQUEST_CODE) {
+            refreshState()
+            showMessage(
+                if (result == PackageManager.PERMISSION_GRANTED) "Shizuku permission granted."
+                else "Shizuku permission denied.",
+            )
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         repository = ToggleRepository(SharedPrefsToggleStore(this))
         router = BaseCustomToggleTileService.buildRouter(this, repository)
-        buildUi()
-        renderSlots()
+        shizukuResolver = ShizukuAvailabilityResolver.forContext(this)
+        uiState = uiState.copy(
+            slots = repository.getAllSlots(),
+            shizukuState = shizukuResolver.resolve(),
+            themeMode = TogglesThemePrefs.load(this),
+        )
+
+        setContent {
+            MadhuTogglesTheme(mode = uiState.themeMode) {
+                TogglesHomeScreen(
+                    state = uiState,
+                    snackbarHostState = snackbarHostState,
+                    onSelectTab = { uiState = uiState.copy(selectedTab = it) },
+                    onSelectFilter = { uiState = uiState.copy(selectedFilter = it) },
+                    onShizukuCardClick = ::handleShizukuCardClick,
+                    onRunSlot = ::runSlotFromUi,
+                    onPinSlot = ::pinSlotTile,
+                    onEditSlot = { uiState = uiState.copy(editingSlot = it) },
+                    onToggleEnabled = { entry, enabled ->
+                        repository.saveSlot(entry.copy(enabled = enabled))
+                        refreshState()
+                    },
+                    onResetSlot = { idx ->
+                        repository.resetSlot(idx)
+                        uiState = uiState.copy(statusBanner = "Reset Slot $idx to default.")
+                        refreshState()
+                    },
+                    onSaveSlot = { updated ->
+                        repository.saveSlot(updated)
+                        uiState = uiState.copy(
+                            editingSlot = null,
+                            statusBanner = "Saved Slot ${updated.slotIndex}: ${updated.label}",
+                        )
+                        refreshState()
+                    },
+                    onDismissEditor = { uiState = uiState.copy(editingSlot = null) },
+                    onStartAssignPreset = { preset -> uiState = uiState.copy(assigningPreset = preset) },
+                    onConfirmAssignPreset = { slotIdx, preset ->
+                        val assigned = preset.copy(id = "slot-$slotIdx", slotIndex = slotIdx, enabled = true)
+                        repository.saveSlot(assigned)
+                        uiState = uiState.copy(
+                            assigningPreset = null,
+                            selectedTab = TogglesTab.TILES,
+                            statusBanner = "Assigned \"${assigned.label}\" to Slot $slotIdx.",
+                        )
+                        refreshState()
+                    },
+                    onDismissAssignPreset = { uiState = uiState.copy(assigningPreset = null) },
+                    onSelectTheme = { mode ->
+                        TogglesThemePrefs.save(this, mode)
+                        uiState = uiState.copy(themeMode = mode)
+                    },
+                    onExportJson = { exportBackupLauncher.launch("madhu-toggles-backup.json") },
+                    onImportJson = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onOpenAssistantApp = ::openAssistantCompanion,
+                    onOpenSuggestions = { uiState = uiState.copy(showSuggestions = true) },
+                    onDismissSuggestions = { uiState = uiState.copy(showSuggestions = false) },
+                    onDismissManualPinGuide = { uiState = uiState.copy(manualPinSlotGuide = null) },
+                )
+            }
+        }
+        refreshState()
     }
 
-    private fun buildUi() {
-        rootScroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#07090E"))
-        }
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(36, 48, 36, 48)
-        }
+    override fun onStart() {
+        super.onStart()
+        runCatching { Shizuku.addRequestPermissionResultListener(shizukuPermissionListener) }
+    }
 
-        val header = TextView(this).apply {
-            text = "${getString(R.string.app_name)} v${BuildConfig.VERSION_NAME}"
-            textSize = 22f
-            setTextColor(Color.parseColor("#F8FAFC"))
-        }
-        val subheader = TextView(this).apply {
-            text = "8 Quick Settings Tile Slots • Standard & Shizuku • Zero INTERNET"
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 6, 0, 14)
-        }
-        statusBanner = TextView(this).apply {
-            text = "Tap any slot to Edit or Test. Shizuku is queried only on SHIZUKU slots."
-            textSize = 12f
-            setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(0, 0, 0, 16)
-        }
+    override fun onResume() {
+        super.onResume()
+        refreshState()
+    }
 
-        val toolbarRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 20)
-        }
-        val exportBtn = Button(this).apply {
-            text = "Export JSON"
-            textSize = 12f
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setOnClickListener { exportBackupLauncher.launch("madhu-toggles-backup.json") }
-        }
-        val importBtn = Button(this).apply {
-            text = "Import JSON"
-            textSize = 12f
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setOnClickListener { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
-        }
-        val settingsBtn = Button(this).apply {
-            text = "Settings"
-            textSize = 12f
-            setBackgroundColor(Color.parseColor("#38BDF8"))
-            setTextColor(Color.parseColor("#07090E"))
-            setOnClickListener {
-                settingsSection.visibility =
-                    if (settingsSection.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                if (settingsSection.visibility == View.VISIBLE) {
-                    rootScroll.post { rootScroll.fullScroll(View.FOCUS_DOWN) }
+    override fun onStop() {
+        runCatching { Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener) }
+        super.onStop()
+    }
+
+    private fun refreshState() {
+        val slots = repository.getAllSlots()
+        val availability = shizukuResolver.resolve()
+        val stdProbes = slots.filter { it.enabled && it.mode == ToggleMode.STANDARD }
+            .associate { it.slotIndex to router.probeState(it) }
+        uiState = uiState.copy(slots = slots, shizukuState = availability, liveStates = stdProbes)
+        if (availability == ShizukuAvailability.INSTALLED_ALIVE_GRANTED) {
+            lifecycleScope.launch {
+                val shizukuProbes = withContext(Dispatchers.IO) {
+                    slots.filter { it.enabled && it.mode == ToggleMode.SHIZUKU }
+                        .associate { it.slotIndex to router.probeState(it) }
                 }
+                uiState = uiState.copy(liveStates = uiState.liveStates + shizukuProbes)
             }
-        }
-        for (btn in listOf(exportBtn, importBtn, settingsBtn)) {
-            toolbarRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-
-        slotsContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        settingsSection = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(0, 18, 0, 0)
-        }
-        val stealthCard = TextView(this).apply {
-            text = "Stealth & Hygiene: Zero INTERNET, zero AccessibilityService, zero polling daemons. " +
-                "Tile state refreshes only in onStartListening() and onClick()."
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(24, 18, 24, 18)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F141C"))
-                cornerRadius = 18f
-                setStroke(2, Color.parseColor("#222F3E"))
-            }
-        }
-        settingsSection.addView(stealthCard)
-        val spacer = View(this).apply { minimumHeight = 16 }
-        settingsSection.addView(spacer)
-        settingsSection.addView(SuggestionsBoxView.build(this))
-
-        column.addView(header)
-        column.addView(subheader)
-        column.addView(statusBanner)
-        column.addView(toolbarRow)
-        column.addView(slotsContainer)
-        column.addView(settingsSection)
-        rootScroll.addView(column)
-        setContentView(rootScroll)
-    }
-
-    private fun renderSlots() {
-        slotsContainer.removeAllViews()
-        for (entry in repository.getAllSlots()) {
-            slotsContainer.addView(buildSlotCard(entry))
         }
     }
 
-    private fun buildSlotCard(entry: ToggleEntry): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 22, 28, 22)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F141C"))
-                cornerRadius = 20f
-                setStroke(2, Color.parseColor(if (entry.enabled) "#222F3E" else "#151B24"))
+    private fun handleShizukuCardClick() {
+        when (val st = shizukuResolver.resolve()) {
+            ShizukuAvailability.INSTALLED_ALIVE_UNGRANTED -> {
+                runCatching { Shizuku.requestPermission(ShizukuProbe.DEFAULT_PERMISSION_REQUEST_CODE) }
             }
+            ShizukuAvailability.INSTALLED_ALIVE_GRANTED -> showMessage("Shizuku is active and granted.")
+            ShizukuAvailability.INSTALLED_STOPPED -> showMessage("Start the Shizuku service first.")
+            ShizukuAvailability.NOT_INSTALLED -> showMessage("Shizuku is optional; Standard tiles work without it.")
         }
-        val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = 16 }
-        card.layoutParams = params
-
-        val modeTag = if (entry.mode == ToggleMode.SHIZUKU) "SHIZUKU" else "STANDARD"
-        val enabledTag = if (entry.enabled) "ENABLED" else "DISABLED"
-        val title = TextView(this).apply {
-            text = "Slot ${entry.slotIndex}: ${entry.label}  [$modeTag • $enabledTag]"
-            textSize = 15f
-            setTextColor(Color.parseColor(if (entry.enabled) "#F8FAFC" else "#64748B"))
-        }
-        val meta = TextView(this).apply {
-            val sub = entry.subtitle.ifBlank { entry.actionType.displayName }
-            text = "$sub (${entry.actionType.name})"
-            textSize = 12f
-            setTextColor(Color.parseColor(if (entry.mode == ToggleMode.SHIZUKU) "#FBBF24" else "#94A3B8"))
-            setPadding(0, 6, 0, 12)
-        }
-
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val editBtn = Button(this).apply {
-            text = "Edit"
-            textSize = 12f
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setOnClickListener {
-                ToggleEditorDialog.show(this@MainActivity, entry) { updated ->
-                    repository.saveSlot(updated)
-                    statusBanner.text = "Saved Slot ${updated.slotIndex}: ${updated.label}"
-                    renderSlots()
-                }
-            }
-        }
-        val testBtn = Button(this).apply {
-            text = "Run"
-            textSize = 12f
-            setBackgroundColor(Color.parseColor("#38BDF8"))
-            setTextColor(Color.parseColor("#07090E"))
-            setOnClickListener { runSlotFromUi(entry) }
-        }
-        val resetBtn = Button(this).apply {
-            text = "Reset"
-            textSize = 12f
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            setTextColor(Color.parseColor("#94A3B8"))
-            setOnClickListener {
-                repository.resetSlot(entry.slotIndex)
-                statusBanner.text = "Reset Slot ${entry.slotIndex} to default"
-                renderSlots()
-            }
-        }
-        for (btn in listOf(editBtn, testBtn, resetBtn)) {
-            btnRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-
-        card.addView(title)
-        card.addView(meta)
-        card.addView(btnRow)
-        return card
     }
-
-    private val uiWorker = Executors.newSingleThreadExecutor()
 
     private fun runSlotFromUi(entry: ToggleEntry) {
-        if (entry.mode == ToggleMode.STANDARD) {
-            applyRunOutcome(entry, router.executeToggle(entry))
-            return
-        }
-        statusBanner.text = "Slot ${entry.slotIndex}: Running via Shizuku..."
-        uiWorker.execute {
-            val outcome = router.executeToggle(entry)
-            runOnUiThread { applyRunOutcome(entry, outcome) }
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) { router.executeToggle(entry) }
+            val msg = when (outcome) {
+                is ToggleExecutionOutcome.Applied -> outcome.detail
+                is ToggleExecutionOutcome.NoOp -> outcome.detail
+                is ToggleExecutionOutcome.Failed -> outcome.reason
+            }
+            uiState = uiState.copy(statusBanner = "Slot ${entry.slotIndex}: $msg")
+            if (!entry.silent || outcome is ToggleExecutionOutcome.Failed) {
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+            refreshState()
         }
     }
 
-    private fun applyRunOutcome(entry: ToggleEntry, outcome: ToggleExecutionOutcome) {
-        val message = when (outcome) {
-            is ToggleExecutionOutcome.Applied -> outcome.detail
-            is ToggleExecutionOutcome.NoOp -> outcome.detail
-            is ToggleExecutionOutcome.Failed -> outcome.reason
+    private fun pinSlotTile(entry: ToggleEntry) {
+        ToggleTilePinHelper.requestPinSlotTile(
+            context = this,
+            entry = entry,
+            onStatusMessage = ::showMessage,
+            onShowManualGuide = { slotIdx -> uiState = uiState.copy(manualPinSlotGuide = slotIdx) },
+        )
+    }
+
+    private fun openAssistantCompanion() {
+        val candidates = listOf(
+            EcosystemPackages.MADHU_ASSISTANT,
+            "${EcosystemPackages.MADHU_ASSISTANT}.beta",
+            "${EcosystemPackages.MADHU_ASSISTANT}.dev",
+            EcosystemPackages.LEGACY_MADHU_ASSISTANT,
+        )
+        val launchIntent = candidates.firstNotNullOfOrNull { pkg ->
+            packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        statusBanner.text = "Slot ${entry.slotIndex}: $message"
-        if (!entry.silent || outcome is ToggleExecutionOutcome.Failed) {
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        } else {
+            showMessage("Madhu Assistant is not installed on this device.")
         }
     }
 
@@ -263,12 +221,8 @@ class MainActivity : ComponentActivity() {
             contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(repository.exportBackupJson().toByteArray(StandardCharsets.UTF_8))
             } ?: error("Cannot open output stream")
-        }.onSuccess {
-            statusBanner.text = "Exported 8-slot backup JSON."
-            Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show()
-        }.onFailure { err ->
-            Toast.makeText(this, "Export failed: ${err.message}", Toast.LENGTH_SHORT).show()
-        }
+        }.onSuccess { showMessage("Exported 8-slot backup JSON.") }
+            .onFailure { showMessage("Export failed: ${it.message}") }
     }
 
     private fun importFromUri(uri: Uri) {
@@ -277,16 +231,13 @@ class MainActivity : ComponentActivity() {
                 ?.use { it.readText() } ?: error("Cannot open backup file")
             repository.importBackupJson(raw)
         }.onSuccess { count ->
-            renderSlots()
-            statusBanner.text = "Imported $count slot(s) from backup JSON."
-            Toast.makeText(this, "Imported $count slot(s)", Toast.LENGTH_SHORT).show()
-        }.onFailure { err ->
-            Toast.makeText(this, "Import failed: ${err.message}", Toast.LENGTH_SHORT).show()
-        }
+            refreshState()
+            showMessage("Imported $count slot(s) from backup.")
+        }.onFailure { showMessage("Import failed: ${it.message}") }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
+    private fun showMessage(msg: String) {
+        uiState = uiState.copy(statusBanner = msg)
+        lifecycleScope.launch { snackbarHostState.showSnackbar(msg) }
     }
 }

@@ -255,6 +255,62 @@ object TogglePresets {
         enabled = true,
     )
 
+    fun grayscalePreset(slotIndex: Int): ToggleEntry = ToggleEntry(
+        id = "slot-$slotIndex",
+        slotIndex = slotIndex,
+        label = "Grayscale Bedtime",
+        subtitle = "Monochrome reading mode (Shizuku)",
+        mode = ToggleMode.SHIZUKU,
+        actionType = ToggleActionType.SYSTEM_SETTING,
+        payloadJson = ToggleEntry.encodePayloadMap(
+            mapOf(
+                "namespace" to "secure",
+                "key" to "accessibility_display_daltonizer_enabled",
+                "onValue" to "1",
+                "offValue" to "0",
+            )
+        ),
+        silent = true,
+        enabled = true,
+    )
+
+    fun autoRotatePreset(slotIndex: Int): ToggleEntry = ToggleEntry(
+        id = "slot-$slotIndex",
+        slotIndex = slotIndex,
+        label = "Auto-Rotate",
+        subtitle = "Screen orientation lock toggle",
+        mode = ToggleMode.STANDARD,
+        actionType = ToggleActionType.AUTO_ROTATE,
+        payloadJson = "{}",
+        silent = true,
+        enabled = true,
+    )
+
+    fun devOptionsDeeplink(slotIndex: Int): ToggleEntry = ToggleEntry(
+        id = "slot-$slotIndex",
+        slotIndex = slotIndex,
+        label = "Developer Options",
+        subtitle = "Open Android developer settings",
+        mode = ToggleMode.STANDARD,
+        actionType = ToggleActionType.SETTINGS_DEEPLINK,
+        payloadJson = ToggleEntry.encodePayloadMap(mapOf("target" to DeeplinkTarget.DEVELOPER_OPTIONS.key)),
+        silent = true,
+        enabled = true,
+    )
+
+    fun allCuratedPresets(slotIndex: Int): List<ToggleEntry> = listOf(
+        caffeine(slotIndex),
+        flashlight(slotIndex),
+        ringerMode(slotIndex),
+        autoRotatePreset(slotIndex),
+        privateDnsDeeplink(slotIndex),
+        devOptionsDeeplink(slotIndex),
+        systemSettingPreset(slotIndex),
+        grayscalePreset(slotIndex),
+        packageFreezePreset(slotIndex),
+        shizukuStubInstallUninstall(slotIndex),
+    )
+
     private fun unconfiguredSlot(
         slotIndex: Int,
         actionType: ToggleActionType,

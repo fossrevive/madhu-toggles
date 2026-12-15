@@ -18,7 +18,14 @@
         </intent>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="io.github.fossrevive.assistant" />
+        <package android:name="io.github.fossrevive.assistant.beta" />
+        <package android:name="io.github.fossrevive.assistant.dev" />
         <package android:name="io.github.fossrevive.madhumangal" />
+        <package android:name="io.github.fossrevive.madhumangal.beta" />
+        <package android:name="io.github.fossrevive.madhumangal.dev" />
+        <package android:name="io.github.fossrevive.qr" />
+        <package android:name="io.github.fossrevive.stt" />
+        <package android:name="io.github.fossrevive.dbviewer" />
         <package android:name="com.madhumangal.assistant" />
         <package android:name="com.madhumangal" />
     </queries>
@@ -41,6 +48,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <intent-filter>
+                <action android:name="dev.madhu.action.TOGGLES_CONSOLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="dev.madhu.action.DISCOVER_PLUGIN" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -49,13 +60,13 @@
                 android:value="1" />
             <meta-data
                 android:name="dev.madhu.contract.capability"
-                android:value="screen_tool" />
+                android:value="text_action" />
             <meta-data
                 android:name="dev.madhu.contract.display_name"
                 android:value="Madhu Toggles" />
             <meta-data
                 android:name="dev.madhu.contract.entrypoint_action"
-                android:value="android.intent.action.MAIN" />
+                android:value="dev.madhu.action.TOGGLES_CONSOLE" />
         </activity>
 
         <service
