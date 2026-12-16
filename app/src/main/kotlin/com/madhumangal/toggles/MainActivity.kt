@@ -9,8 +9,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +34,26 @@ import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.nio.charset.StandardCharsets
 
+internal class BackPressExitTracker(
+    private val windowMs: Long = DEFAULT_EXIT_WINDOW_MS,
+) {
+    private var lastBackPressMs: Long = Long.MIN_VALUE
+
+    fun onBackPressed(nowMs: Long): Boolean {
+        val elapsed = nowMs - lastBackPressMs
+        if (lastBackPressMs != Long.MIN_VALUE && elapsed in 0..windowMs) {
+            lastBackPressMs = Long.MIN_VALUE
+            return true
+        }
+        lastBackPressMs = nowMs
+        return false
+    }
+
+    companion object {
+        const val DEFAULT_EXIT_WINDOW_MS = 2_000L
+    }
+}
+
 /**
  * Material 3 Jetpack Compose console for configuring 8 Quick Settings tile slots,
  * probing live Standard/Shizuku tile states, pinning QS tiles, and JSON backup/restore.
@@ -43,6 +65,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var shizukuResolver: ShizukuAvailabilityResolver
     private val snackbarHostState = SnackbarHostState()
     private var uiState by mutableStateOf(TogglesUiState())
+    private val tabBackStack = mutableListOf<TogglesTab>()
+    private val exitTracker = BackPressExitTracker()
 
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -76,10 +100,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MadhuTogglesTheme(mode = uiState.themeMode) {
+                BackHandler { handleBackNavigation() }
                 TogglesHomeScreen(
                     state = uiState,
                     snackbarHostState = snackbarHostState,
-                    onSelectTab = { uiState = uiState.copy(selectedTab = it) },
+                    onSelectTab = ::navigateToTab,
                     onSelectFilter = { uiState = uiState.copy(selectedFilter = it) },
                     onShizukuCardClick = ::handleShizukuCardClick,
                     onRunSlot = ::runSlotFromUi,
@@ -107,6 +132,7 @@ class MainActivity : ComponentActivity() {
                     onConfirmAssignPreset = { slotIdx, preset ->
                         val assigned = preset.copy(id = "slot-$slotIdx", slotIndex = slotIdx, enabled = true)
                         repository.saveSlot(assigned)
+                        tabBackStack.clear()
                         uiState = uiState.copy(
                             assigningPreset = null,
                             selectedTab = TogglesTab.TILES,
@@ -234,6 +260,34 @@ class MainActivity : ComponentActivity() {
             refreshState()
             showMessage("Imported $count slot(s) from backup.")
         }.onFailure { showMessage("Import failed: ${it.message}") }
+    }
+
+    private fun navigateToTab(target: TogglesTab) {
+        val current = uiState.selectedTab
+        if (target == current) return
+        if (target == TogglesTab.TILES) {
+            tabBackStack.clear()
+        } else if (tabBackStack.lastOrNull() != current) {
+            tabBackStack.add(current)
+        }
+        uiState = uiState.copy(selectedTab = target)
+    }
+
+    private fun handleBackNavigation() {
+        when {
+            uiState.editingSlot != null -> uiState = uiState.copy(editingSlot = null)
+            uiState.assigningPreset != null -> uiState = uiState.copy(assigningPreset = null)
+            uiState.manualPinSlotGuide != null -> uiState = uiState.copy(manualPinSlotGuide = null)
+            uiState.showSuggestions -> uiState = uiState.copy(showSuggestions = false)
+            tabBackStack.isNotEmpty() -> {
+                uiState = uiState.copy(selectedTab = tabBackStack.removeAt(tabBackStack.lastIndex))
+            }
+            uiState.selectedTab != TogglesTab.TILES -> {
+                uiState = uiState.copy(selectedTab = TogglesTab.TILES)
+            }
+            exitTracker.onBackPressed(SystemClock.elapsedRealtime()) -> finish()
+            else -> Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showMessage(msg: String) {
