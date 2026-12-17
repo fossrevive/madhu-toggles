@@ -187,6 +187,20 @@ android {
         create("dev") {
             dimension = "channel"
             applicationIdSuffix = ".dev"
+            val devVersionCode = listOf(
+                project.findProperty("DEV_VERSION_CODE")?.toString(),
+                System.getenv("DEV_VERSION_CODE")
+            ).firstNotNullOfOrNull { it?.trim()?.toIntOrNull()?.takeIf { code -> code > 0 } }
+            if (devVersionCode != null) {
+                versionCode = devVersionCode
+            }
+            val devVersionName = listOf(
+                project.findProperty("DEV_VERSION_NAME")?.toString(),
+                System.getenv("DEV_VERSION_NAME")
+            ).firstNotNullOfOrNull { it?.trim()?.takeIf { name -> name.isNotEmpty() } }
+            if (devVersionName != null) {
+                versionName = devVersionName
+            }
             buildConfigField("boolean", "IS_DEV_FLAVOR", "true")
             resValue("string", "app_name", "Madhu Toggles Dev")
             if (hasDevSigning) {
