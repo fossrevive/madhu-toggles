@@ -188,6 +188,7 @@ android {
             dimension = "channel"
             applicationIdSuffix = ".dev"
             val devVersionCode = listOf(
+                project.findProperty("devVersionCode")?.toString(),
                 project.findProperty("DEV_VERSION_CODE")?.toString(),
                 System.getenv("DEV_VERSION_CODE")
             ).firstNotNullOfOrNull { it?.trim()?.toIntOrNull()?.takeIf { code -> code > 0 } }
@@ -195,6 +196,7 @@ android {
                 versionCode = devVersionCode
             }
             val devVersionName = listOf(
+                project.findProperty("devVersionName")?.toString(),
                 project.findProperty("DEV_VERSION_NAME")?.toString(),
                 System.getenv("DEV_VERSION_NAME")
             ).firstNotNullOfOrNull { it?.trim()?.takeIf { name -> name.isNotEmpty() } }
